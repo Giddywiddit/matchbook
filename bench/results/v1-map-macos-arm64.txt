@@ -1,0 +1,18 @@
+# matchbook bench v1 — median of 3 runs (by throughput), macOS INDICATIVE ONLY
+# date: 2026-08-05T14:07:37Z
+# host: macOS 26.5.2, Apple M4 Pro, arm64
+# compiler: Apple clang version 21.0.0 (clang-2100.1.1.101)
+# flags: -O3 -std=c++20 (release preset; -march=native unsupported on Apple clang/arm64)
+# caveat: steady_clock tick ~41.7ns (24MHz) — p50 at clock resolution
+
+matchbook bench v1 (MapBook: std::map + std::deque)
+ops=1000000 warmup=100000 seed=42
+clock overhead (median of paired now() calls): ~0 ns — included in every sample
+overall  n=  1000000  p50=    42 ns  p99=   833 ns  p99.9=   1500 ns  max=   191334 ns
+limit    n=   550662  p50=    42 ns  p99=   250 ns  p99.9=    375 ns  max=   191334 ns
+market   n=    49662  p50=    42 ns  p99=   291 ns  p99.9=    375 ns  max=     5083 ns
+cancel   n=   300019  p50=    41 ns  p99=   875 ns  p99.9=   1000 ns  max=    14292 ns
+replace  n=    99657  p50=    41 ns  p99=  1459 ns  p99.9=   1833 ns  max=     5417 ns
+throughput (incl. timing overhead): 10470948 ops/s
+events: accepts=665140 fills=561660 cancels=57142 rejects=377392 filled_qty=14332526
+end book: orders=40391
