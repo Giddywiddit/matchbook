@@ -1,12 +1,16 @@
 # matchbook
 
-A C++20 limit-order-book matching engine that is fast (nanosecond-scale, proven with
-hardware counters), correct (differentially + property tested), and designed to be
-fault-injected: it holds latency SLOs and never corrupts the book under adversarial
-market conditions, using a fault harness modeled on AWS FIS.
+A C++20 limit-order-book matching engine that is **fast** (p99 83 ns,
+28M ops/s single-threaded, zero-allocation hot path — measured, not
+asserted), **correct** (differential + property tested, deterministic
+replay, validated against 268.7M real NASDAQ messages with exact execution
+reconciliation), and — the differentiator — **designed to be
+fault-injected**: a harness modeled on the public AWS FIS concepts proves
+it holds latency SLOs and never corrupts the book under adversarial market
+conditions, on every commit.
 
-> Work in progress — building milestone by milestone. Numbers appear here only once
-> they have been measured on real runs.
+Full story: [docs/WRITEUP.md](docs/WRITEUP.md) · design rationale:
+[docs/DESIGN.md](docs/DESIGN.md)
 
 ## Results
 
@@ -132,18 +136,41 @@ allocates), and a fault smoke experiment on every push.
 
 ## Write-up
 
-_TBD (M7): link to docs/WRITEUP.md._
+[docs/WRITEUP.md](docs/WRITEUP.md) — the design, the v1→v3 optimization
+story, the real-data validation, and the FIS-modeled resilience results in
+narrative form. Design decisions and their rationale:
+[docs/DESIGN.md](docs/DESIGN.md).
 
 ## Build & reproduce
 
 ```sh
-cmake --preset debug     # Debug + ASan/UBSan
+cmake --preset debug         # Debug + ASan/UBSan
 cmake --build --preset debug
-ctest --preset debug
+ctest --preset debug         # 41 tests: unit, differential, property, replay, fault
 
-cmake --preset release   # -O3 benchmark build
+cmake --preset release       # -O3 benchmark build
 cmake --build --preset release
+
+# Reproduce the optimization table (bench/results/ holds committed runs):
+./build/release/bench/lob_bench --book map
+./build/release/bench/lob_bench --book ladder
+./build/release/bench/lob_bench --book pooled
+
+# Rebuild the L3 book from the real session (download: data/README.md):
+./build/release/itch/itch_rebuild data/12302019.NASDAQ_ITCH50.gz
+
+# Run the resilience suite against real AAPL flow:
+./build/release/fault/fault_runner --itch data/12302019.NASDAQ_ITCH50.gz \
+    --symbol AAPL --ops 500000 --slo 50000
+
+# CI latency gate, exactly as CI runs it:
+python3 bench/latency_gate.py build/release/bench/lob_bench
 ```
+
+Layout: `include/` engine + books · `itch/` feed parser + L3 builder ·
+`fault/` FIS-modeled harness · `bench/` harness, methodology, committed
+results · `tests/` unit / differential / property / replay / fault ·
+`docs/` design + write-up · `data/` sources (large files gitignored).
 
 Benchmark-environment note: development happens on macOS / Apple Silicon (arm64), where
 threads cannot be cleanly pinned and `perf`-style counters are unavailable — macOS numbers
