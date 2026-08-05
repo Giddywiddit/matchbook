@@ -57,8 +57,23 @@ Handler>` — compile-time event handler, no virtual dispatch):
 
 ## Correctness
 
-_TBD (M2/M4): differential testing vs a reference book, property tests, deterministic
-replay._
+Four independent lines of defense, all seeded/deterministic:
+
+- **Unit tests** — every documented matching semantic (price-time priority,
+  FIFO, IOC markets, cancel, all three replace priority rules, edge cases).
+- **Differential testing** — an independently-written reference engine
+  (plain `std::map` + `std::deque`, no shared matching code) consumes the
+  same random op stream; event streams are compared op-by-op. Verified over
+  18M ops in release (3 books × 3 seeds × 2M) and under ASan/UBSan.
+- **Property tests** — invariants under randomized storms, checked against
+  an order-lifecycle model built from the engine's own event stream: book
+  never crossed, quantity conserved, price-time priority preserved, no order
+  lost or duplicated, fills respect the taker's limit and execute at maker
+  price. Verified over 3M ops (release) with periodic full-book audits.
+- **Deterministic replay** — the same serialized op stream replayed on a
+  fresh engine produces byte-identical event and book-state hashes (FNV-1a
+  over the canonical snapshot); all three book implementations converge to
+  the same state hash.
 
 ## Real market data
 

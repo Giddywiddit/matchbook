@@ -8,6 +8,7 @@
 #include <map>
 #include <optional>
 #include <unordered_map>
+#include <vector>
 
 namespace matchbook {
 
@@ -128,6 +129,20 @@ public:
     }
 
     [[nodiscard]] std::size_t order_count() const { return locators_.size(); }
+
+    // Canonical dump: bids best->worst then asks best->worst, FIFO within a
+    // level. Same ordering contract as LadderBook::snapshot.
+    [[nodiscard]] std::vector<Order> snapshot() const {
+        std::vector<Order> out;
+        out.reserve(locators_.size());
+        for (const auto& [price, level] : bids_) {
+            out.insert(out.end(), level.begin(), level.end());
+        }
+        for (const auto& [price, level] : asks_) {
+            out.insert(out.end(), level.begin(), level.end());
+        }
+        return out;
+    }
 
 private:
     [[nodiscard]] PriceLevel& level_of(const Locator& loc) {

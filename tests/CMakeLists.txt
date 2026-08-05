@@ -18,3 +18,13 @@ add_executable(differential_tests differential/test_differential.cpp)
 target_link_libraries(differential_tests PRIVATE matchbook Catch2::Catch2WithMain)
 target_include_directories(differential_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support)
 catch_discover_tests(differential_tests)
+
+add_executable(property_tests property/test_invariants.cpp)
+target_link_libraries(property_tests PRIVATE matchbook Catch2::Catch2WithMain)
+target_include_directories(property_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support)
+catch_discover_tests(property_tests)
+
+add_executable(replay_tests replay/test_replay.cpp)
+target_link_libraries(replay_tests PRIVATE matchbook Catch2::Catch2WithMain)
+target_include_directories(replay_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support)
+catch_discover_tests(replay_tests)

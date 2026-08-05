@@ -147,6 +147,20 @@ public:
 
     [[nodiscard]] std::size_t order_count() const { return map_.size(); }
 
+    // Canonical dump: bids best->worst then asks best->worst, FIFO within a
+    // level. Used for deterministic-replay hashing and reconciliation.
+    [[nodiscard]] std::vector<Order> snapshot() const {
+        std::vector<Order> out;
+        out.reserve(map_.size());
+        for (std::ptrdiff_t i = best_bid_; i >= 0; i = scan_down(bid_bits_, i)) {
+            append_level(out, i);
+        }
+        for (std::ptrdiff_t i = best_ask_; i >= 0; i = scan_up(ask_bits_, i)) {
+            append_level(out, i);
+        }
+        return out;
+    }
+
 private:
     struct Level {
         OrderNode* head = nullptr;
@@ -154,6 +168,13 @@ private:
     };
 
     static constexpr std::size_t kInitialWindow = 1 << 16; // ticks
+
+    void append_level(std::vector<Order>& out, std::ptrdiff_t idx) const {
+        for (const OrderNode* n = levels_[static_cast<std::size_t>(idx)].head;
+             n != nullptr; n = n->next) {
+            out.push_back(Order{n->id, n->side, n->price, n->qty});
+        }
+    }
 
     using Bits = std::vector<std::uint64_t>;
 
