@@ -1,0 +1,18 @@
+# date: 2026-08-05T14:25:30Z
+# host: macOS 26.5.2, Apple M4 Pro, arm64 — INDICATIVE ONLY
+# compiler: Apple clang version 21.0.0 (clang-2100.1.1.101)
+# flags: -O3 -std=c++20 (release preset)
+# caveat: steady_clock tick ~41.7ns (24MHz); values below one tick print as 0
+
+matchbook bench (v3 IntrusiveLadderBook: ladder + pool + open-addressing idmap)
+ops=1000000 warmup=100000 seed=42
+clock overhead (median of paired now() calls): ~0 ns — included in every sample
+overall  n=  1000000  p50=     0 ns  p99=    83 ns  p99.9=    125 ns  max=    12833 ns
+limit    n=   550662  p50=     0 ns  p99=    83 ns  p99.9=    125 ns  max=    12833 ns
+market   n=    49662  p50=    41 ns  p99=    84 ns  p99.9=    125 ns  max=     6250 ns
+cancel   n=   300019  p50=     0 ns  p99=    42 ns  p99.9=    125 ns  max=     5000 ns
+replace  n=    99657  p50=     0 ns  p99=    83 ns  p99.9=    125 ns  max=      500 ns
+throughput (incl. timing overhead): 27823538 ops/s
+heap allocations inside timed loop: 0
+events: accepts=665140 fills=561660 cancels=57142 rejects=377392 filled_qty=14332526
+end book: orders=40391

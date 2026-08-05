@@ -2,6 +2,7 @@
 
 #include "book.hpp"
 #include "events.hpp"
+#include "ladder.hpp"
 #include "order.hpp"
 
 #include <algorithm>
@@ -116,7 +117,7 @@ private:
             const auto best =
                 maker_side == Side::Buy ? book_.best_bid() : book_.best_ask();
             if (!best || !crosses(taker, *best, is_market)) break;
-            Order& maker = book_.front(maker_side);
+            auto& maker = book_.front(maker_side); // Order& or OrderNode&
             const Quantity traded = std::min(taker.qty, maker.qty);
             handler_.on_fill(Fill{taker.id, maker.id, maker.price, traded});
             taker.qty -= traded;
@@ -128,5 +129,8 @@ private:
     Book book_{};
     Handler& handler_;
 };
+
+// Default engine book: the v3 intrusive ladder (zero-alloc hot path).
+using OrderBook = IntrusiveLadderBook;
 
 } // namespace matchbook

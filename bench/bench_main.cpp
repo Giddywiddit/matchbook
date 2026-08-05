@@ -1,24 +1,56 @@
-// Benchmark harness v1: per-op latency percentiles + throughput for the
-// matching engine under the shared random order-flow workload.
+// Benchmark harness: per-op latency percentiles + throughput for the
+// matching engine under the shared random order-flow workload, selectable
+// across book generations:
+//   --book map     v1: std::map levels + std::deque FIFOs
+//   --book ladder  v2: array price-ladder, heap nodes, std::unordered_map ids
+//   --book pooled  v3: ladder + object pool + open-addressing id-map (default)
+// A global operator new/delete counter reports allocations inside the timed
+// loop — the v3 zero-alloc claim is measured, not asserted.
 // See METHODOLOGY.md. Numbers on macOS/arm64 are indicative only.
 
 #include "engine.hpp"
 #include "opgen.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <new>
 #include <string>
 #include <vector>
 
 using namespace matchbook;
 using Clock = std::chrono::steady_clock;
 
+// ------------------------------------------------------ allocation counting
+
+namespace {
+std::atomic<std::uint64_t> g_alloc_count{0};
+}
+
+void* operator new(std::size_t size) {
+    g_alloc_count.fetch_add(1, std::memory_order_relaxed);
+    if (void* p = std::malloc(size)) return p;
+    throw std::bad_alloc{};
+}
+
+void* operator new[](std::size_t size) {
+    g_alloc_count.fetch_add(1, std::memory_order_relaxed);
+    if (void* p = std::malloc(size)) return p;
+    throw std::bad_alloc{};
+}
+
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete[](void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
+
+// --------------------------------------------------------------- harness
+
 namespace {
 
-// Consumes events with near-zero work; volatile sink defeats dead-code elim.
 struct CountingHandler {
     std::uint64_t accepts = 0;
     std::uint64_t fills = 0;
@@ -53,10 +85,6 @@ std::uint64_t clock_overhead_ns() {
     return deltas[deltas.size() / 2];
 }
 
-struct KindStats {
-    std::vector<std::uint64_t> samples;
-};
-
 const char* kind_name(gen::Op::Kind k) {
     switch (k) {
     case gen::Op::Kind::Limit: return "limit";
@@ -77,66 +105,49 @@ void report(const char* label, std::vector<std::uint64_t>& samples) {
                 static_cast<unsigned long long>(samples.back()));
 }
 
-} // namespace
-
-int main(int argc, char** argv) {
-    std::uint64_t n_ops = 1'000'000;
-    std::uint64_t warmup = 100'000;
-    std::uint64_t seed = 42;
-    for (int i = 1; i + 1 < argc; i += 2) {
-        const std::string flag = argv[i];
-        const std::uint64_t val = std::strtoull(argv[i + 1], nullptr, 10);
-        if (flag == "--ops") n_ops = val;
-        else if (flag == "--warmup") warmup = val;
-        else if (flag == "--seed") seed = val;
+template <typename Engine>
+void apply(Engine& engine, const gen::Op& op) {
+    switch (op.kind) {
+    case gen::Op::Kind::Limit: engine.submit_limit(op.id, op.side, op.price, op.qty); break;
+    case gen::Op::Kind::Market: engine.submit_market(op.id, op.side, op.qty); break;
+    case gen::Op::Kind::Cancel: engine.cancel(op.id); break;
+    case gen::Op::Kind::Replace: engine.replace(op.id, op.price, op.qty); break;
     }
+}
 
+template <typename Book>
+void run(const char* label, std::uint64_t n_ops, std::uint64_t warmup, std::uint64_t seed) {
     CountingHandler handler;
-    MatchingEngine<OrderBook, CountingHandler> engine{handler};
+    MatchingEngine<Book, CountingHandler> engine{handler};
     gen::OpGenerator generator{seed};
 
-    // Warmup: build book depth, warm caches; not measured.
-    for (std::uint64_t i = 0; i < warmup; ++i) {
-        const gen::Op op = generator.next();
-        switch (op.kind) {
-        case gen::Op::Kind::Limit: engine.submit_limit(op.id, op.side, op.price, op.qty); break;
-        case gen::Op::Kind::Market: engine.submit_market(op.id, op.side, op.qty); break;
-        case gen::Op::Kind::Cancel: engine.cancel(op.id); break;
-        case gen::Op::Kind::Replace: engine.replace(op.id, op.price, op.qty); break;
-        }
-    }
+    for (std::uint64_t i = 0; i < warmup; ++i) apply(engine, generator.next());
 
-    std::vector<std::uint64_t> all;
-    all.reserve(n_ops);
-    KindStats by_kind[4];
-    for (auto& k : by_kind) k.samples.reserve(n_ops);
-
-    // Pre-generate ops so generator cost is outside the timed window.
     std::vector<gen::Op> ops(n_ops);
     for (auto& op : ops) op = generator.next();
 
+    std::vector<std::uint64_t> all;
+    all.reserve(n_ops);
+    std::vector<std::uint64_t> by_kind[4];
+    for (auto& k : by_kind) k.reserve(n_ops);
+
+    const std::uint64_t allocs_before = g_alloc_count.load();
     const auto wall_start = Clock::now();
     for (const auto& op : ops) {
         const auto t0 = Clock::now();
-        switch (op.kind) {
-        case gen::Op::Kind::Limit: engine.submit_limit(op.id, op.side, op.price, op.qty); break;
-        case gen::Op::Kind::Market: engine.submit_market(op.id, op.side, op.qty); break;
-        case gen::Op::Kind::Cancel: engine.cancel(op.id); break;
-        case gen::Op::Kind::Replace: engine.replace(op.id, op.price, op.qty); break;
-        }
+        apply(engine, op);
         const auto t1 = Clock::now();
         const auto ns = static_cast<std::uint64_t>(
             std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count());
         all.push_back(ns);
-        by_kind[static_cast<std::size_t>(op.kind)].samples.push_back(ns);
+        by_kind[static_cast<std::size_t>(op.kind)].push_back(ns);
     }
     const auto wall_end = Clock::now();
+    const std::uint64_t allocs_during = g_alloc_count.load() - allocs_before;
 
-    const double wall_s =
-        std::chrono::duration<double>(wall_end - wall_start).count();
-    const double throughput = static_cast<double>(n_ops) / wall_s;
+    const double wall_s = std::chrono::duration<double>(wall_end - wall_start).count();
 
-    std::printf("matchbook bench v1 (MapBook: std::map + std::deque)\n");
+    std::printf("matchbook bench (%s)\n", label);
     std::printf("ops=%llu warmup=%llu seed=%llu\n",
                 static_cast<unsigned long long>(n_ops),
                 static_cast<unsigned long long>(warmup),
@@ -145,9 +156,12 @@ int main(int argc, char** argv) {
                 static_cast<unsigned long long>(clock_overhead_ns()));
     report("overall", all);
     for (std::size_t k = 0; k < 4; ++k) {
-        report(kind_name(static_cast<gen::Op::Kind>(k)), by_kind[k].samples);
+        report(kind_name(static_cast<gen::Op::Kind>(k)), by_kind[k]);
     }
-    std::printf("throughput (incl. timing overhead): %.0f ops/s\n", throughput);
+    std::printf("throughput (incl. timing overhead): %.0f ops/s\n",
+                static_cast<double>(n_ops) / wall_s);
+    std::printf("heap allocations inside timed loop: %llu\n",
+                static_cast<unsigned long long>(allocs_during));
     std::printf("events: accepts=%llu fills=%llu cancels=%llu rejects=%llu filled_qty=%llu\n",
                 static_cast<unsigned long long>(handler.accepts),
                 static_cast<unsigned long long>(handler.fills),
@@ -155,5 +169,35 @@ int main(int argc, char** argv) {
                 static_cast<unsigned long long>(handler.rejects),
                 static_cast<unsigned long long>(handler.filled_qty));
     std::printf("end book: orders=%zu\n", engine.book().order_count());
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    std::uint64_t n_ops = 1'000'000;
+    std::uint64_t warmup = 100'000;
+    std::uint64_t seed = 42;
+    std::string book = "pooled";
+    for (int i = 1; i + 1 < argc; i += 2) {
+        const std::string flag = argv[i];
+        const std::string val = argv[i + 1];
+        if (flag == "--ops") n_ops = std::strtoull(val.c_str(), nullptr, 10);
+        else if (flag == "--warmup") warmup = std::strtoull(val.c_str(), nullptr, 10);
+        else if (flag == "--seed") seed = std::strtoull(val.c_str(), nullptr, 10);
+        else if (flag == "--book") book = val;
+    }
+
+    if (book == "map") {
+        run<MapBook>("v1 MapBook: std::map + std::deque", n_ops, warmup, seed);
+    } else if (book == "ladder") {
+        run<LadderBookHeap>("v2 LadderBookHeap: array ladder + heap nodes + unordered_map",
+                            n_ops, warmup, seed);
+    } else if (book == "pooled") {
+        run<IntrusiveLadderBook>("v3 IntrusiveLadderBook: ladder + pool + open-addressing idmap",
+                                 n_ops, warmup, seed);
+    } else {
+        std::fprintf(stderr, "unknown --book '%s' (map|ladder|pooled)\n", book.c_str());
+        return 1;
+    }
     return 0;
 }

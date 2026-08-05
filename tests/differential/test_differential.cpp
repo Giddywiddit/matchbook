@@ -58,10 +58,11 @@ void apply(Engine& eng, const gen::Op& op) {
     }
 }
 
+template <typename Book>
 void run_differential(std::uint64_t seed, std::uint64_t n_ops) {
     StreamRecorder fast_rec;
     StreamRecorder ref_rec;
-    MatchingEngine<OrderBook, StreamRecorder> fast{fast_rec};
+    MatchingEngine<Book, StreamRecorder> fast{fast_rec};
     ReferenceEngine<StreamRecorder> ref{ref_rec};
     gen::OpGenerator generator{seed};
 
@@ -97,11 +98,23 @@ void run_differential(std::uint64_t seed, std::uint64_t n_ops) {
 
 } // namespace
 
-TEST_CASE("differential: engine == reference over random op storms") {
-    // Default sized for sanitizer builds; override with MATCHBOOK_DIFF_OPS
-    // (release runs use millions).
+TEST_CASE("differential: MapBook (v1) == reference over random op storms") {
     const std::uint64_t n_ops = ops_from_env(100'000);
     for (std::uint64_t seed : {1ULL, 7ULL, 42ULL}) {
-        run_differential(seed, n_ops);
+        run_differential<MapBook>(seed, n_ops);
+    }
+}
+
+TEST_CASE("differential: LadderBookHeap (v2) == reference over random op storms") {
+    const std::uint64_t n_ops = ops_from_env(100'000);
+    for (std::uint64_t seed : {1ULL, 7ULL, 42ULL}) {
+        run_differential<LadderBookHeap>(seed, n_ops);
+    }
+}
+
+TEST_CASE("differential: IntrusiveLadderBook (v3) == reference over random op storms") {
+    const std::uint64_t n_ops = ops_from_env(100'000);
+    for (std::uint64_t seed : {1ULL, 7ULL, 42ULL}) {
+        run_differential<IntrusiveLadderBook>(seed, n_ops);
     }
 }

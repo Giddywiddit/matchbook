@@ -10,12 +10,50 @@ market conditions, using a fault harness modeled on AWS FIS.
 
 ## Results
 
-_TBD (M2+): optimization table v1 → v2 → v3 with latency and hardware-counter deltas,
-final p50/p99/p99.9 + throughput, and the benchmark environment._
+Per-op latency across engine generations — same seeded workload (1M measured
+ops, 55/5/30/10 limit/market/cancel/replace, 100k-op warmup discarded), exact
+percentiles from raw samples. Median of 3 runs; raw output in
+`bench/results/`.
+
+**Environment: macOS 26.5 / Apple M-series (arm64), Apple clang 21, `-O3` —
+INDICATIVE ONLY.** `steady_clock` ticks at ~41.7 ns, so sub-tick values print
+as 0 and are reported as "≤ 1 tick". Definitive Linux x86-64 numbers with
+`perf` hardware counters (cache-miss %, branch-miss %, IPC) are pending and
+will replace this table's counter columns — they are not fabricated in the
+meantime.
+
+| Version | Book | p50 | p99 | p99.9 | max | Throughput | Allocs in timed loop |
+|---|---|---|---|---|---|---|---|
+| v1 | `std::map` levels + `std::deque` FIFOs | 42 ns¹ | 792 ns | 1458 ns | 175 µs | 11.1 M ops/s | 983,689 |
+| v2 | array price-ladder + heap nodes + `unordered_map` | 42 ns¹ | 167 ns | 250 ns | 178 µs | 17.6 M ops/s | 716,073 |
+| v3 | ladder + object pool + open-addressing id-map | ≤ 1 tick¹ | 83 ns | 125 ns | 10 µs | 28.1 M ops/s | **0** |
+
+¹ at or below the macOS timer tick (~41.7 ns) — treat as an upper bound.
+
+v1→v2: O(1) array-indexed level lookup + bitmap best-price scans replace tree
+walks (p99 −79%). v2→v3: object pool + open-addressing id-map remove every
+hot-path allocation (measured 0 `new` calls in 1M ops) — p99 −50% again and
+max latency drops ~17× because there are no allocator stalls left.
 
 ## Architecture
 
-_TBD (M3): intrusive price-ladder, object pool, id-map; why not `std::map`._
+Three book generations behind one templated engine (`MatchingEngine<Book,
+Handler>` — compile-time event handler, no virtual dispatch):
+
+- **v1 `MapBook`** — `std::map<Price, std::deque<Order>>` per side. The
+  measured baseline; every level touch is a red-black-tree walk and every
+  resting order a potential allocation.
+- **v2 `LadderBookHeap`** — flat array of price levels indexed by
+  `price - base` (O(1) lookup), intrusive doubly-linked FIFO per level (O(1)
+  cancel from anywhere), per-side occupancy bitmaps + cached best indices so
+  "next best level" is a couple of `countl_zero`/`countr_zero` word scans.
+  Nodes still heap-allocated, ids in `std::unordered_map`.
+- **v3 `IntrusiveLadderBook`** — same ladder, plus a slab **object pool**
+  with intrusive free-list (nodes never move, never freed to the OS) and an
+  **open-addressing id-map** (linear probing, backward-shift deletion) for
+  `order_id → node`. Zero heap allocations on the hot path — measured, not
+  asserted: the benchmark counts global `operator new` calls in the timed
+  loop.
 
 ## Correctness
 

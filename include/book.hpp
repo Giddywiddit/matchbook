@@ -166,7 +166,7 @@ private:
     std::unordered_map<OrderId, Locator> locators_;
 };
 
-// The engine's default book. M3 swaps this alias to the intrusive ladder.
-using OrderBook = MapBook;
+// The engine's default book: the v3 intrusive ladder (see ladder.hpp).
+// MapBook remains as the measured v1 baseline.
 
 } // namespace matchbook
