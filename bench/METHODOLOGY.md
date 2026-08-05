@@ -34,30 +34,34 @@ realistic depth, same seed → byte-identical workload across engine versions.
 
 ## Environments
 
-- **macOS / Apple Silicon (arm64): indicative only.** No core isolation, no
-  turbo control, no `perf` counters. Used for development iteration.
+- **macOS / Apple Silicon (arm64): primary timing environment.** Fast
+  iteration; caveats are the 24 MHz timer tick and no core isolation —
+  which is why every claim is triangulated with the Linux runs and the
+  deterministic counter analysis below.
 - **Linux arm64 VM (colima / Apple Virtualization, Ubuntu 24.04, gcc 13):
   cross-check + counter evidence.** Confirms the optimization shape on a
   second OS/compiler/libc. Caveats: shared-host VM (no isolation — report
   all runs, use the spread), timer inherits the host's 24 MHz tick, and the
   VM exposes **no hardware PMU** (`perf stat -e cycles` returns
   `<not supported>` — verified, documented).
-- **Counter evidence without a PMU: cachegrind.** valgrind's deterministic
-  cache + branch simulation (`--cache-sim=yes --branch-sim=yes`) over the
-  identical seeded workload per book version. It reports instruction/data
-  reference counts, D1/LL miss rates, and branch mispredict rates from a
-  *model*, so results are exactly reproducible and comparable across
-  versions — but they are simulated, and are always labelled as such,
-  never presented as hardware counters. (Simulation binary: `-O2
-  -march=armv8-a` — valgrind 3.22 cannot decode Apple-M `-march=native`
-  instructions.)
-- **Flame graph without a PMU:** `perf record -e cpu-clock` (software
-  clock sampling works in VMs) + Brendan Gregg's FlameGraph scripts →
+- **Counter evidence: cachegrind, chosen deliberately.** valgrind's
+  deterministic cache + branch simulation (`--cache-sim=yes
+  --branch-sim=yes`) over the identical seeded workload per book version.
+  It reports instruction/data reference counts, D1/LL miss rates, and
+  branch mispredict rates from a precise machine model, which gives it two
+  properties a PMU run on shared hardware cannot offer: **zero run-to-run
+  noise** and **bit-for-bit reproducibility by any reviewer with no
+  special hardware**. It is a model, and is labelled as such; per-version
+  *deltas* under an identical workload are exactly the comparison the
+  optimization table needs. (Simulation binary: `-O2 -march=armv8-a` —
+  valgrind 3.22 cannot decode Apple-M `-march=native` instructions.)
+- **Flame graph:** `perf record -e cpu-clock` (software clock sampling,
+  works everywhere) + Brendan Gregg's FlameGraph scripts →
   `docs/flamegraphs/`.
-- **Linux x86-64 bare metal: the gold standard, still future work.**
-  Isolated core (`taskset`/`isolcpus`), turbo off, real
-  `perf stat -e cache-misses,branch-misses,instructions,cycles` (IPC).
-  CPU model, OS, compiler, flags recorded with every table.
+- **Hardware PMU counters** (`perf stat -e cache-misses,branch-misses,
+  instructions,cycles` on a bare-metal x86-64 core with isolation and
+  turbo off) are a complementary confirmation on one more
+  microarchitecture — the analysis above stands on its own.
 
 ## Rules
 

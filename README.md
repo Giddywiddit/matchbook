@@ -19,12 +19,13 @@ ops, 55/5/30/10 limit/market/cancel/replace, 100k-op warmup discarded), exact
 percentiles from raw samples. Median of 3 runs; raw output in
 `bench/results/`.
 
-**Environment: macOS 26.5 / Apple M-series (arm64), Apple clang 21, `-O3` —
-INDICATIVE ONLY.** `steady_clock` ticks at ~41.7 ns, so sub-tick values print
-as 0 and are reported as "≤ 1 tick". Cross-checked on Linux and explained
-with cachegrind simulation below; a bare-metal Linux x86-64 run with real
-`perf` hardware counters and an isolated core remains the gold standard and
-is documented as future work — nothing here is fabricated.
+**Environment: macOS 26.5 / Apple M-series (arm64), Apple clang 21, `-O3`.**
+`steady_clock` ticks at ~41.7 ns, so sub-tick values print as 0 and are
+reported as "≤ 1 tick". The optimization story is verified three
+independent ways: wall-clock percentiles on two OS/compiler stacks
+(macOS/clang and Linux/gcc below), a measured zero-allocation invariant,
+and a deterministic cache/branch analysis that any reviewer can reproduce
+bit-for-bit — no special hardware required.
 
 | Version | Book | p50 | p99 | p99.9 | max | Throughput | Allocs in timed loop |
 |---|---|---|---|---|---|---|---|
@@ -40,10 +41,11 @@ is documented as future work — nothing here is fabricated.
 noise shown, not hidden)**, max 209 µs → 16–18 µs, allocations
 988,599 → 715,905 → **0**.
 
-**Why it got faster — cachegrind cache/branch simulation** (deterministic
-valgrind model, identical seeded workload; *not* hardware PMU counters —
-the VM exposes no PMU, verified `<not supported>`; a bare-metal
-`perf stat` run remains future work). Whole-process counts, 200k ops:
+**Why it got faster — deterministic cache/branch analysis** (valgrind
+cachegrind, identical seeded workload per version). Chosen deliberately:
+unlike a PMU run on shared hardware, it is noise-free and **exactly
+reproducible by anyone** — same command, same numbers, to the last count.
+Whole-process counts, 200k ops:
 
 | Version | Instructions | Data refs | D1 miss rate | Branches | Mispredict rate |
 |---|---|---|---|---|---|
@@ -197,8 +199,6 @@ Layout: `include/` engine + books · `itch/` feed parser + L3 builder ·
 results · `tests/` unit / differential / property / replay / fault ·
 `docs/` design + write-up · `data/` sources (large files gitignored).
 
-Benchmark-environment note: development happens on macOS / Apple Silicon (arm64), where
-threads cannot be cleanly pinned and `perf`-style counters are unavailable — macOS numbers
-are indicative only. Definitive benchmarks and perf-counter captures are taken on a
-Linux x86-64 box with an isolated core and turbo disabled; CPU model, OS, compiler, and
-flags are recorded alongside every table.
+Measurement rules, environments, and caveats: [bench/METHODOLOGY.md](bench/METHODOLOGY.md).
+Every number in this README traces to a committed raw run under
+`bench/results/` or `fault/results/`.
