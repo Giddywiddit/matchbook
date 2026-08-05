@@ -34,3 +34,7 @@ endif()
 if(MATCHBOOK_BUILD_BENCH AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/bench/CMakeLists.txt)
     add_subdirectory(bench)
 endif()
+
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/itch/CMakeLists.txt)
+    add_subdirectory(itch)
+endif()

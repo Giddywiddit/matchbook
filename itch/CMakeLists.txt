@@ -1,0 +1,2 @@
+add_executable(itch_rebuild itch_rebuild_main.cpp)
+target_link_libraries(itch_rebuild PRIVATE matchbook)

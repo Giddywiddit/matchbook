@@ -10,7 +10,7 @@ FetchContent_MakeAvailable(Catch2)
 list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
 include(Catch)
 
-add_executable(unit_tests unit/test_engine.cpp)
+add_executable(unit_tests unit/test_engine.cpp unit/test_itch.cpp)
 target_link_libraries(unit_tests PRIVATE matchbook Catch2::Catch2WithMain)
 catch_discover_tests(unit_tests)
 

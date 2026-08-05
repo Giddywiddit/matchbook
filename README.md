@@ -77,7 +77,26 @@ Four independent lines of defense, all seeded/deterministic:
 
 ## Real market data
 
-_TBD (M5): which feed, what was reconstructed, what was reconciled._
+A NASDAQ TotalView-ITCH 5.0 parser (`itch/parser.hpp`) and L3 book builder
+(`itch/book_builder.hpp`) rebuild the order-by-order book from a **real full
+session**: 2019-12-30, **268,744,780 messages** (8.25 GB raw), parsed and
+applied in 35.5 s (~7.6M msg/s, single thread, macOS/arm64).
+
+What was validated (precisely):
+
+- **Execution reconciliation — exact match.** The volume and count of
+  displayable executions derived by applying every message to our
+  reconstructed book equals the feed's own E/C execution messages:
+  5,822,741 executions / 711,223,674 shares, both sides identical.
+- **L3 consistency — zero errors.** Every execute/cancel/delete/replace
+  referenced an order our book knew, with sufficient shares: 0 unknown refs,
+  0 over-executions, 0 over-cancels, 0 duplicate refs across 268.7M messages.
+- **Book shape.** On an AAPL/MSFT/SPY/TSLA/AMD watchlist, 3,503,177
+  in-session top-of-book checks with **zero crossed-book sightings**.
+- Not validated: hidden (non-displayed) order flow and crosses are counted
+  (149.4M / 114.2M shares) but have no order-level book state by design.
+
+Data source and reproduction steps: `data/README.md`.
 
 ## Resilience (FIS-modeled fault injection)
 
