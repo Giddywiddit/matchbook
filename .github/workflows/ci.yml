@@ -15,5 +15,20 @@ jobs:
         run: cmake --preset debug
       - name: Build
         run: cmake --build --preset debug
-      - name: Test
+      - name: Test (unit + differential + property + replay + fault, ASan/UBSan)
         run: ctest --preset debug
+
+  latency-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Configure (release)
+        run: cmake --preset release
+      - name: Build
+        run: cmake --build --preset release
+      - name: Latency regression gate (p99 vs bench/baseline.json + zero-alloc check)
+        run: python3 bench/latency_gate.py build/release/bench/lob_bench
+      - name: Fault smoke experiment (invariants under drop-message)
+        run: ./build/release/fault/fault_runner --ops 200000 --slo 100000 --only drop-message

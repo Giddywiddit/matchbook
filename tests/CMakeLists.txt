@@ -28,3 +28,8 @@ add_executable(replay_tests replay/test_replay.cpp)
 target_link_libraries(replay_tests PRIVATE matchbook Catch2::Catch2WithMain)
 target_include_directories(replay_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support)
 catch_discover_tests(replay_tests)
+
+add_executable(fault_tests fault/test_fault.cpp)
+target_link_libraries(fault_tests PRIVATE matchbook Catch2::Catch2WithMain)
+target_include_directories(fault_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support)
+catch_discover_tests(fault_tests)

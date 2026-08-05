@@ -100,7 +100,35 @@ Data source and reproduction steps: `data/README.md`.
 
 ## Resilience (FIS-modeled fault injection)
 
-_TBD (M6): actions / targets / stop-conditions, SLO enforcement, CI latency gate._
+The headline: this engine is **designed to be fault-injected**, using a
+harness that rebuilds the publicly documented AWS Fault Injection Service
+model — declarative experiments of **actions × targets** with
+**stop-conditions** — at microsecond scale. (I work on fault injection at
+AWS; this applies that discipline to a trading system. The harness uses
+only public FIS concepts.)
+
+- **Actions:** `inject-latency`, `drop-message`, `reorder-messages`,
+  `duplicate-message`, `feed-gap`, `sequence-reset`, `clock-skew`,
+  `cancel-storm`, `malformed-message`.
+- **Targets:** `order-gateway`, `matching-core`, `market-data-feed`,
+  `order-pool`.
+- **Stop-conditions:** rolling-p99 latency SLO, invariant violation
+  (crossed book / lost order / quantity mismatch, audited against a
+  lifecycle model), crash/abort. When one trips, the fault halts — like a
+  FIS experiment stopped by a CloudWatch alarm — and the report documents
+  the failure mode and recovery.
+
+Measured results (macOS/arm64, release; full report in
+`fault/results/`): **all 9 experiments pass against a replay of 500,000
+real AAPL ops** from the 2019-12-30 ITCH session — zero invariant
+violations, zero crashes; the SLO held through every gateway/feed fault,
+and where the stop-condition fired by design (latency injection, clock
+skew), the fault was halted and the rolling p99 recovered within ~8k ops.
+Identical experiments produce identical final state hashes.
+
+CI runs the sanitizer test suite, a **latency-regression gate** (fails the
+build if p99 exceeds `bench/baseline.json` × (1+ε), or if the hot path
+allocates), and a fault smoke experiment on every push.
 
 ## Write-up
 

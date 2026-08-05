@@ -38,3 +38,7 @@ endif()
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/itch/CMakeLists.txt)
     add_subdirectory(itch)
 endif()
+
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/fault/CMakeLists.txt)
+    add_subdirectory(fault)
+endif()

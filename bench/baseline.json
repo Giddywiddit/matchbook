@@ -1,0 +1,6 @@
+{
+    "comment": "CI latency gate baseline: overall p99 (ns) for the v3 pooled book on a GitHub-hosted ubuntu-latest runner. Shared CI runners are noisy, so epsilon is deliberately wide; the gate catches real regressions (algorithmic slips, accidental allocation), not single-digit-ns drift. Update CONSCIOUSLY in a PR after 3+ consistent runner measurements. Initial value: set conservatively before the first Linux runner measurement; tighten once CI history exists.",
+    "p99_ns": 1000,
+    "epsilon": 0.5,
+    "ops": 1000000
+}

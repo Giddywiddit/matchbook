@@ -1,0 +1,44 @@
+# FIS-modeled resilience suite vs REAL AAPL order flow (2019-12-30 ITCH session)
+# date: 2026-08-05T15:21:21Z  host: macOS 26.5.2 arm64  build: release -O3
+# command: fault_runner --itch data/12302019.NASDAQ_ITCH50.gz --symbol AAPL --ops 500000 --slo 50000
+
+replay source: data/12302019.NASDAQ_ITCH50.gz (AAPL), 500000 real ops
+
+latency-injection    action=inject-latency     target=matching-core    PASS
+    delivered=500000 dropped=0 duped=0 reordered=0 gap=0 replayed=0 malformed=0 storm_cancels=0 rejects=0
+    slo=50000 ns: held; end p99=208 ns
+    invariants: intact | end book: orders=21357 state_hash=856a26a6d059afc3
+drop-1-in-5          action=drop-message       target=order-gateway    PASS
+    delivered=474915 dropped=25085 duped=0 reordered=0 gap=0 replayed=0 malformed=0 storm_cancels=0 rejects=15551
+    slo=50000 ns: held; end p99=208 ns
+    invariants: intact | end book: orders=23137 state_hash=24b7a3b4e6eea5c4
+reorder-window-32    action=reorder-messages   target=order-gateway    PASS
+    delivered=500000 dropped=0 duped=0 reordered=125000 gap=0 replayed=0 malformed=0 storm_cancels=0 rejects=12104
+    slo=50000 ns: held; end p99=250 ns
+    invariants: intact | end book: orders=22607 state_hash=119d25ac1e3d8609
+duplicate-1-in-5     action=duplicate-message  target=order-gateway    PASS
+    delivered=525185 dropped=0 duped=25185 reordered=0 gap=0 replayed=0 malformed=0 storm_cancels=0 rejects=24952
+    slo=50000 ns: held; end p99=208 ns
+    invariants: intact | end book: orders=21357 state_hash=856a26a6d059afc3
+feed-gap-10pct       action=feed-gap           target=market-data-feed PASS
+    delivered=450000 dropped=0 duped=0 reordered=0 gap=50000 replayed=0 malformed=0 storm_cancels=0 rejects=736
+    slo=50000 ns: held; end p99=250 ns
+    invariants: intact | end book: orders=22549 state_hash=ab3097c19134d7b1
+sequence-reset       action=sequence-reset     target=market-data-feed PASS
+    delivered=562500 dropped=0 duped=0 reordered=0 gap=0 replayed=62500 malformed=0 storm_cancels=0 rejects=1432
+    slo=50000 ns: held; end p99=208 ns
+    invariants: intact | end book: orders=21357 state_hash=856a26a6d059afc3
+clock-skew-1ms       action=clock-skew         target=matching-core    PASS
+    delivered=500000 dropped=0 duped=0 reordered=0 gap=0 replayed=0 malformed=0 storm_cancels=0 rejects=0
+    slo=50000 ns: TRIPPED at op 125082 (worst in-fault p99=1000000 ns); fault halted; RECOVERED after 8111 ops; end p99=209 ns
+    invariants: intact | end book: orders=21357 state_hash=856a26a6d059afc3
+cancel-storm         action=cancel-storm       target=order-gateway    PASS
+    delivered=550000 dropped=0 duped=0 reordered=0 gap=0 replayed=0 malformed=0 storm_cancels=50000 rejects=49963
+    slo=50000 ns: held; end p99=250 ns
+    invariants: intact | end book: orders=21320 state_hash=4a9219f1c9142555
+malformed-1-in-10    action=malformed-message  target=order-gateway    PASS
+    delivered=500000 dropped=0 duped=0 reordered=0 gap=0 replayed=0 malformed=12457 storm_cancels=0 rejects=11625
+    slo=50000 ns: held; end p99=292 ns
+    invariants: intact | end book: orders=21898 state_hash=c3f416682ff5dc2a
+
+resilience suite: ALL PASSED (9 experiments)

@@ -1,0 +1,2 @@
+add_executable(fault_runner fault_runner_main.cpp)
+target_link_libraries(fault_runner PRIVATE matchbook)
