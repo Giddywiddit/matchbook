@@ -69,9 +69,30 @@ Two lessons in that table:
    because the allocator's worst days are gone.
 
 The zero-alloc property is now a CI invariant: the latency gate fails the
-build if the hot path allocates even once. Hardware-counter evidence
-(cache-miss %, branch-miss %, IPC per version) is deferred to a Linux
-x86-64 run with an isolated core — those columns stay empty until measured.
+build if the hot path allocates even once.
+
+**The "why" evidence, without a PMU.** My dev box is Apple Silicon and
+Linux VMs on it expose no hardware performance counters (verified:
+`perf stat -e cycles` → `<not supported>`), so instead of fabricating
+counter numbers I took two honest routes. First, a **Linux cross-check**
+(Ubuntu 24.04 arm64, gcc 13): same shape — 917 → 125 → 84 ns p99. Second,
+**cachegrind's deterministic cache/branch simulation** over the identical
+workload:
+
+| Version | Instructions | Data refs | D1 miss rate | Branches | Mispredicts |
+|---|---|---|---|---|---|
+| v1 map | 351.3 M | 157.3 M | 3.0% | 50.1 M | 6.7% |
+| v2 ladder | 288.4 M | 130.1 M | 2.2% | 37.4 M | 6.6% |
+| v3 pooled | 253.4 M | 113.1 M | 2.0% | 30.2 M | 6.3% |
+
+v1→v3 is −28% instructions, −28% data references, a third off the D1 miss
+rate, and −40% branches: the ladder deletes the tree walk's pointer
+chasing and compare branches; the pool and id-map delete allocator work.
+Simulated — labelled as such everywhere — and exactly reproducible. A
+cpu-clock flame graph (`docs/flamegraphs/`) adds a satisfying punchline:
+at v3 the engine is cheap enough that the benchmark's own op generator
+and clock reads dominate the profile. A bare-metal `perf` run with an
+isolated core remains on the list as the gold standard.
 
 ## 268 million real messages
 
@@ -128,8 +149,10 @@ failures live.
   latency from 792 ns to 83 ns (9.5×)** and max latency from 175 µs to
   10 µs (~17×) via an intrusive price-ladder, object pool, and
   open-addressing id-map — **zero heap allocations in the hot path,
-  measured** by instrumenting `operator new`; ~28.1M ops/s single-threaded
-  (macOS/arm64, indicative; Linux/`perf` run pending).
+  measured** by instrumenting `operator new`; ~28.1M ops/s single-threaded;
+  speedup explained with cachegrind cache/branch evidence (−28%
+  instructions, −40% branches, D1 miss rate 3.0%→2.0%) and confirmed on
+  Linux/gcc.
 - Reconstructed the full L3 order book from **268.7 million real NASDAQ
   ITCH 5.0 messages** at 7.6M msg/s and **reconciled derived executions
   against the feed exactly** (5,822,741 executions / 711,223,674 shares,

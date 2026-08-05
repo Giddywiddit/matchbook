@@ -36,12 +36,28 @@ realistic depth, same seed → byte-identical workload across engine versions.
 
 - **macOS / Apple Silicon (arm64): indicative only.** No core isolation, no
   turbo control, no `perf` counters. Used for development iteration.
-- **Linux x86-64: definitive.** Isolated core (`taskset -c N` on a core in
-  `isolcpus`/`nohz_full` where available), turbo disabled, performance
-  governor. Hardware counters via
-  `perf stat -e cache-misses,branch-misses,instructions,cycles` reported as
-  cache-miss %, branch-miss %, and IPC alongside each engine version.
-  CPU model, OS, compiler, and flags are recorded with every table.
+- **Linux arm64 VM (colima / Apple Virtualization, Ubuntu 24.04, gcc 13):
+  cross-check + counter evidence.** Confirms the optimization shape on a
+  second OS/compiler/libc. Caveats: shared-host VM (no isolation — report
+  all runs, use the spread), timer inherits the host's 24 MHz tick, and the
+  VM exposes **no hardware PMU** (`perf stat -e cycles` returns
+  `<not supported>` — verified, documented).
+- **Counter evidence without a PMU: cachegrind.** valgrind's deterministic
+  cache + branch simulation (`--cache-sim=yes --branch-sim=yes`) over the
+  identical seeded workload per book version. It reports instruction/data
+  reference counts, D1/LL miss rates, and branch mispredict rates from a
+  *model*, so results are exactly reproducible and comparable across
+  versions — but they are simulated, and are always labelled as such,
+  never presented as hardware counters. (Simulation binary: `-O2
+  -march=armv8-a` — valgrind 3.22 cannot decode Apple-M `-march=native`
+  instructions.)
+- **Flame graph without a PMU:** `perf record -e cpu-clock` (software
+  clock sampling works in VMs) + Brendan Gregg's FlameGraph scripts →
+  `docs/flamegraphs/`.
+- **Linux x86-64 bare metal: the gold standard, still future work.**
+  Isolated core (`taskset`/`isolcpus`), turbo off, real
+  `perf stat -e cache-misses,branch-misses,instructions,cycles` (IPC).
+  CPU model, OS, compiler, flags recorded with every table.
 
 ## Rules
 

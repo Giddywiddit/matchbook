@@ -1,0 +1,33 @@
+# cachegrind cache+branch SIMULATION — map book
+# Ubuntu 24.04 arm64 VM, valgrind 3.22, g++ 13.3 -O2 -march=armv8-a RelWithDebInfo
+# workload: shared seeded stream, --ops 200000 --warmup 50000 (whole-process counts incl. warmup+setup)
+# NOTE: simulated cache/branch model (deterministic), not hardware PMU counters.
+# command: valgrind --tool=cachegrind --cache-sim=yes --branch-sim=yes lob_bench --book map --ops 200000 --warmup 50000
+
+==4999== Cachegrind, a high-precision tracing profiler
+==4999== Copyright (C) 2002-2017, and GNU GPL'd, by Nicholas Nethercote et al.
+==4999== Using Valgrind-3.22.0 and LibVEX; rerun with -h for copyright info
+==4999== Command: /tmp/cg/bench/lob_bench --book map --ops 200000 --warmup 50000
+==4999== 
+--4999-- Warning: Cannot auto-detect cache config, using defaults.
+--4999--          Run with -v to see.
+==4999== 
+==4999== I refs:        351,285,619
+==4999== I1  misses:        337,524
+==4999== LLi misses:         16,886
+==4999== I1  miss rate:        0.10%
+==4999== LLi miss rate:        0.00%
+==4999== 
+==4999== D refs:        157,304,063  (98,877,839 rd   + 58,426,224 wr)
+==4999== D1  misses:      4,701,371  ( 4,232,709 rd   +    468,662 wr)
+==4999== LLd misses:      2,195,082  ( 1,891,440 rd   +    303,642 wr)
+==4999== D1  miss rate:         3.0% (       4.3%     +        0.8%  )
+==4999== LLd miss rate:         1.4% (       1.9%     +        0.5%  )
+==4999== 
+==4999== LL refs:         5,038,895  ( 4,570,233 rd   +    468,662 wr)
+==4999== LL misses:       2,211,968  ( 1,908,326 rd   +    303,642 wr)
+==4999== LL miss rate:          0.4% (       0.4%     +        0.5%  )
+==4999== 
+==4999== Branches:       50,060,584  (48,077,340 cond +  1,983,244 ind)
+==4999== Mispredicts:     3,356,801  ( 3,356,433 cond +        368 ind)
+==4999== Mispred rate:          6.7% (       7.0%     +        0.0%   )

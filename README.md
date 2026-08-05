@@ -21,10 +21,10 @@ percentiles from raw samples. Median of 3 runs; raw output in
 
 **Environment: macOS 26.5 / Apple M-series (arm64), Apple clang 21, `-O3` —
 INDICATIVE ONLY.** `steady_clock` ticks at ~41.7 ns, so sub-tick values print
-as 0 and are reported as "≤ 1 tick". Definitive Linux x86-64 numbers with
-`perf` hardware counters (cache-miss %, branch-miss %, IPC) are pending and
-will replace this table's counter columns — they are not fabricated in the
-meantime.
+as 0 and are reported as "≤ 1 tick". Cross-checked on Linux and explained
+with cachegrind simulation below; a bare-metal Linux x86-64 run with real
+`perf` hardware counters and an isolated core remains the gold standard and
+is documented as future work — nothing here is fabricated.
 
 | Version | Book | p50 | p99 | p99.9 | max | Throughput | Allocs in timed loop |
 |---|---|---|---|---|---|---|---|
@@ -33,6 +33,31 @@ meantime.
 | v3 | ladder + object pool + open-addressing id-map | ≤ 1 tick¹ | 83 ns | 125 ns | 10 µs | 28.1 M ops/s | **0** |
 
 ¹ at or below the macOS timer tick (~41.7 ns) — treat as an upper bound.
+
+**Linux confirmation (Ubuntu 24.04 arm64 VM, gcc 13, `-O3`; raw runs in
+`bench/results/linux-arm64-vm-all-books.txt`):** same shape — map p99
+875–917 ns, ladder 125 ns, pooled **84 ns (84/84/125 across 3 runs — VM
+noise shown, not hidden)**, max 209 µs → 16–18 µs, allocations
+988,599 → 715,905 → **0**.
+
+**Why it got faster — cachegrind cache/branch simulation** (deterministic
+valgrind model, identical seeded workload; *not* hardware PMU counters —
+the VM exposes no PMU, verified `<not supported>`; a bare-metal
+`perf stat` run remains future work). Whole-process counts, 200k ops:
+
+| Version | Instructions | Data refs | D1 miss rate | Branches | Mispredict rate |
+|---|---|---|---|---|---|
+| v1 map | 351.3 M | 157.3 M | 3.0% | 50.1 M | 6.7% |
+| v2 ladder | 288.4 M | 130.1 M | 2.2% | 37.4 M | 6.6% |
+| v3 pooled | 253.4 M | 113.1 M | 2.0% | 30.2 M | 6.3% |
+
+v1→v3: **−28% instructions, −28% data references, D1 miss rate 3.0%→2.0%,
+−40% branches** — the ladder removes tree-walk pointer chasing and its
+compare-branch storm; the pool+id-map remove allocator work. Raw logs:
+`bench/results/cachegrind-*.txt`. Flame graph (cpu-clock sampling, Linux):
+`docs/flamegraphs/v3-pooled-linux-arm64-vm.svg` — notable: at v3 the
+engine is cheap enough that the benchmark's own op generator and clock
+calls dominate the profile.
 
 v1→v2: O(1) array-indexed level lookup + bitmap best-price scans replace tree
 walks (p99 −79%). v2→v3: object pool + open-addressing id-map remove every

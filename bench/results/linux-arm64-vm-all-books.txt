@@ -1,0 +1,128 @@
+# Linux benchmark — Ubuntu 24.04 arm64 VM (colima/Apple Virtualization on M-series host)
+# date: 2026-08-05T17:17:12Z
+# compiler: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+# flags: -O3 -march=native (gcc) -std=c++20
+# caveats: VM on shared host, NO core isolation, NO PMU; timer inherits host 24MHz tick
+# (~41.7ns quantization). All 3 consecutive runs per book shown — run-to-run variance
+# at p99 is visible and expected in a VM; use the spread, not a single row.
+
+########## map: 3 consecutive runs ##########
+matchbook bench (v1 MapBook: std::map + std::deque)
+ops=1000000 warmup=100000 seed=42
+clock overhead (median of paired now() calls): ~0 ns — included in every sample
+overall  n=  1000000  p50=    42 ns  p99=   917 ns  p99.9=   1459 ns  max=   209210 ns
+limit    n=   550158  p50=    42 ns  p99=   208 ns  p99.9=    542 ns  max=   209210 ns
+market   n=    49695  p50=    83 ns  p99=   209 ns  p99.9=    333 ns  max=    12166 ns
+cancel   n=   299776  p50=    42 ns  p99=  1041 ns  p99.9=   1250 ns  max=    18792 ns
+replace  n=   100371  p50=    42 ns  p99=  1417 ns  p99.9=   1750 ns  max=    19083 ns
+throughput (incl. timing overhead): 9039443 ops/s
+heap allocations inside timed loop: 988599
+events: accepts=664516 fills=559926 cancels=58051 rejects=377181 filled_qty=14293354
+end book: orders=40617
+
+matchbook bench (v1 MapBook: std::map + std::deque)
+ops=1000000 warmup=100000 seed=42
+clock overhead (median of paired now() calls): ~0 ns — included in every sample
+overall  n=  1000000  p50=    42 ns  p99=   917 ns  p99.9=   1417 ns  max=   223252 ns
+limit    n=   550158  p50=    42 ns  p99=   208 ns  p99.9=    625 ns  max=   223252 ns
+market   n=    49695  p50=    83 ns  p99=   209 ns  p99.9=    334 ns  max=    13292 ns
+cancel   n=   299776  p50=    42 ns  p99=  1042 ns  p99.9=   1291 ns  max=    15917 ns
+replace  n=   100371  p50=    42 ns  p99=  1375 ns  p99.9=   1667 ns  max=    14208 ns
+throughput (incl. timing overhead): 9052686 ops/s
+heap allocations inside timed loop: 988599
+events: accepts=664516 fills=559926 cancels=58051 rejects=377181 filled_qty=14293354
+end book: orders=40617
+
+matchbook bench (v1 MapBook: std::map + std::deque)
+ops=1000000 warmup=100000 seed=42
+clock overhead (median of paired now() calls): ~0 ns — included in every sample
+overall  n=  1000000  p50=    42 ns  p99=   875 ns  p99.9=   1417 ns  max=   209460 ns
+limit    n=   550158  p50=    42 ns  p99=   208 ns  p99.9=    500 ns  max=   209460 ns
+market   n=    49695  p50=    83 ns  p99=   209 ns  p99.9=    333 ns  max=     8084 ns
+cancel   n=   299776  p50=    42 ns  p99=  1000 ns  p99.9=   1250 ns  max=    26708 ns
+replace  n=   100371  p50=    42 ns  p99=  1375 ns  p99.9=   1625 ns  max=    19292 ns
+throughput (incl. timing overhead): 9172206 ops/s
+heap allocations inside timed loop: 988599
+events: accepts=664516 fills=559926 cancels=58051 rejects=377181 filled_qty=14293354
+end book: orders=40617
+
+########## ladder: 3 consecutive runs ##########
+matchbook bench (v2 LadderBookHeap: array ladder + heap nodes + unordered_map)
+ops=1000000 warmup=100000 seed=42
+clock overhead (median of paired now() calls): ~0 ns — included in every sample
+overall  n=  1000000  p50=    42 ns  p99=   125 ns  p99.9=    250 ns  max=   208419 ns
+limit    n=   550158  p50=    42 ns  p99=   125 ns  p99.9=    375 ns  max=   208419 ns
+market   n=    49695  p50=    42 ns  p99=   167 ns  p99.9=    209 ns  max=    15001 ns
+cancel   n=   299776  p50=    42 ns  p99=    84 ns  p99.9=    167 ns  max=    15292 ns
+replace  n=   100371  p50=    42 ns  p99=   125 ns  p99.9=    208 ns  max=    21709 ns
+throughput (incl. timing overhead): 15241579 ops/s
+heap allocations inside timed loop: 715905
+events: accepts=664516 fills=559926 cancels=58051 rejects=377181 filled_qty=14293354
+end book: orders=40617
+
+matchbook bench (v2 LadderBookHeap: array ladder + heap nodes + unordered_map)
+ops=1000000 warmup=100000 seed=42
+clock overhead (median of paired now() calls): ~0 ns — included in every sample
+overall  n=  1000000  p50=    42 ns  p99=   125 ns  p99.9=    250 ns  max=   208877 ns
+limit    n=   550158  p50=    42 ns  p99=   125 ns  p99.9=    416 ns  max=   208877 ns
+market   n=    49695  p50=    42 ns  p99=   167 ns  p99.9=    250 ns  max=     9333 ns
+cancel   n=   299776  p50=    42 ns  p99=   125 ns  p99.9=    167 ns  max=    18000 ns
+replace  n=   100371  p50=    42 ns  p99=   125 ns  p99.9=    209 ns  max=     7916 ns
+throughput (incl. timing overhead): 15148511 ops/s
+heap allocations inside timed loop: 715905
+events: accepts=664516 fills=559926 cancels=58051 rejects=377181 filled_qty=14293354
+end book: orders=40617
+
+matchbook bench (v2 LadderBookHeap: array ladder + heap nodes + unordered_map)
+ops=1000000 warmup=100000 seed=42
+clock overhead (median of paired now() calls): ~0 ns — included in every sample
+overall  n=  1000000  p50=    42 ns  p99=   125 ns  p99.9=    250 ns  max=   217085 ns
+limit    n=   550158  p50=    42 ns  p99=   125 ns  p99.9=    458 ns  max=   217085 ns
+market   n=    49695  p50=    42 ns  p99=   167 ns  p99.9=    209 ns  max=     6709 ns
+cancel   n=   299776  p50=    42 ns  p99=    84 ns  p99.9=    167 ns  max=    15417 ns
+replace  n=   100371  p50=    42 ns  p99=   125 ns  p99.9=    208 ns  max=     5500 ns
+throughput (incl. timing overhead): 15132532 ops/s
+heap allocations inside timed loop: 715905
+events: accepts=664516 fills=559926 cancels=58051 rejects=377181 filled_qty=14293354
+end book: orders=40617
+
+########## pooled: 3 consecutive runs ##########
+matchbook bench (v3 IntrusiveLadderBook: ladder + pool + open-addressing idmap)
+ops=1000000 warmup=100000 seed=42
+clock overhead (median of paired now() calls): ~0 ns — included in every sample
+overall  n=  1000000  p50=    42 ns  p99=    84 ns  p99.9=    167 ns  max=    16292 ns
+limit    n=   550158  p50=    42 ns  p99=    84 ns  p99.9=    167 ns  max=    11875 ns
+market   n=    49695  p50=    42 ns  p99=   125 ns  p99.9=    167 ns  max=     6416 ns
+cancel   n=   299776  p50=    41 ns  p99=    84 ns  p99.9=    167 ns  max=    16292 ns
+replace  n=   100371  p50=    41 ns  p99=    84 ns  p99.9=    167 ns  max=     6126 ns
+throughput (incl. timing overhead): 19871547 ops/s
+heap allocations inside timed loop: 0
+events: accepts=664516 fills=559926 cancels=58051 rejects=377181 filled_qty=14293354
+end book: orders=40617
+
+matchbook bench (v3 IntrusiveLadderBook: ladder + pool + open-addressing idmap)
+ops=1000000 warmup=100000 seed=42
+clock overhead (median of paired now() calls): ~0 ns — included in every sample
+overall  n=  1000000  p50=    42 ns  p99=    84 ns  p99.9=    167 ns  max=    15251 ns
+limit    n=   550158  p50=    42 ns  p99=    84 ns  p99.9=    167 ns  max=    15251 ns
+market   n=    49695  p50=    42 ns  p99=   125 ns  p99.9=    167 ns  max=     1833 ns
+cancel   n=   299776  p50=    41 ns  p99=    84 ns  p99.9=    167 ns  max=    10625 ns
+replace  n=   100371  p50=    41 ns  p99=    84 ns  p99.9=    167 ns  max=     9334 ns
+throughput (incl. timing overhead): 19768379 ops/s
+heap allocations inside timed loop: 0
+events: accepts=664516 fills=559926 cancels=58051 rejects=377181 filled_qty=14293354
+end book: orders=40617
+
+matchbook bench (v3 IntrusiveLadderBook: ladder + pool + open-addressing idmap)
+ops=1000000 warmup=100000 seed=42
+clock overhead (median of paired now() calls): ~0 ns — included in every sample
+overall  n=  1000000  p50=    42 ns  p99=   125 ns  p99.9=    167 ns  max=    18042 ns
+limit    n=   550158  p50=    42 ns  p99=   125 ns  p99.9=    167 ns  max=    18042 ns
+market   n=    49695  p50=    42 ns  p99=   125 ns  p99.9=    167 ns  max=     6375 ns
+cancel   n=   299776  p50=    41 ns  p99=    84 ns  p99.9=    167 ns  max=     8917 ns
+replace  n=   100371  p50=    42 ns  p99=   125 ns  p99.9=    167 ns  max=     5917 ns
+throughput (incl. timing overhead): 19531088 ops/s
+heap allocations inside timed loop: 0
+events: accepts=664516 fills=559926 cancels=58051 rejects=377181 filled_qty=14293354
+end book: orders=40617
+

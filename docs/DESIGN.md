@@ -118,6 +118,10 @@ Design decisions worth defending in review:
 ## Measurement rules (`bench/METHODOLOGY.md`)
 
 Every number in the repo comes from a pasted run. macOS/arm64 numbers are
-labelled indicative (41.7ns timer tick; no isolation, no counters); the
-definitive run with `perf` hardware counters happens on Linux x86-64 and
-its columns stay empty until then rather than being invented.
+labelled indicative (41.7ns timer tick; no isolation, no counters). The
+optimization story is cross-checked on Linux (Ubuntu 24.04 arm64 VM,
+gcc 13) and explained with cachegrind's deterministic cache/branch
+simulation — always labelled as simulation, never passed off as hardware
+counters (the VM's PMU absence is verified and documented). A bare-metal
+Linux x86-64 `perf` run with an isolated core remains the gold standard
+and is listed as future work rather than invented.
