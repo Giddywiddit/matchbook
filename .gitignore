@@ -1,0 +1,16 @@
+# Build trees
+build/
+
+# Large market-data files (see data/README.md for sources)
+data/*
+!data/README.md
+
+# Editor / OS noise
+.DS_Store
+.vscode/
+.idea/
+*.swp
+
+# Local perf artifacts
+perf.data*
+*.folded
