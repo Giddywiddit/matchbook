@@ -63,6 +63,27 @@ private:
 template <typename NodeAlloc, typename NodeMap>
 class LadderBook {
 public:
+    LadderBook() = default;
+
+    // Owns the nodes it hands out. cancel()/pop_front() release as orders
+    // leave; this reclaims whatever is still resting when the book dies.
+    // Without it, heap-backed nodes (HeapNodeAlloc, v2) leak — the pool
+    // allocator (v3) frees its slabs, so only v2 was affected, and only
+    // LeakSanitizer (Linux) flags it.
+    ~LadderBook() {
+        release_all(bid_bits_);
+        release_all(ask_bits_);
+    }
+
+    // Owning + non-owning members mixed with raw pointers: copying would
+    // alias nodes (double free), and a defaulted move would leak the
+    // target's resting nodes. Nothing in the codebase copies or moves a
+    // book, so forbid both rather than hand-roll them.
+    LadderBook(const LadderBook&) = delete;
+    LadderBook& operator=(const LadderBook&) = delete;
+    LadderBook(LadderBook&&) = delete;
+    LadderBook& operator=(LadderBook&&) = delete;
+
     [[nodiscard]] bool contains(OrderId id) const { return map_.contains(id); }
 
     [[nodiscard]] std::optional<Price> best_bid() const {
@@ -177,6 +198,25 @@ private:
     }
 
     using Bits = std::vector<std::uint64_t>;
+
+    // Return every node resting in the levels flagged by `b` to the allocator.
+    // Each occupied level belongs to exactly one side's bitmap, so walking the
+    // bid and ask bitmaps in turn frees each node exactly once.
+    void release_all(const Bits& b) {
+        for (std::size_t w = 0; w < b.size(); ++w) {
+            std::uint64_t word = b[w];
+            while (word != 0) {
+                const auto bit = static_cast<std::size_t>(std::countr_zero(word));
+                word &= word - 1;
+                const auto idx = static_cast<std::size_t>((w << 6) + bit);
+                for (OrderNode* n = levels_[idx].head; n != nullptr;) {
+                    OrderNode* next = n->next;
+                    alloc_.release(n);
+                    n = next;
+                }
+            }
+        }
+    }
 
     [[nodiscard]] Bits& bits(Side side) { return side == Side::Buy ? bid_bits_ : ask_bits_; }
 
