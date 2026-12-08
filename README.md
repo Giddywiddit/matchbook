@@ -1,204 +1,77 @@
 # matchbook
 
-A C++20 limit-order-book matching engine that is **fast** (p99 83 ns,
-28M ops/s single-threaded, zero-allocation hot path — measured, not
-asserted), **correct** (differential + property tested, deterministic
-replay, validated against 268.7M real NASDAQ messages with exact execution
-reconciliation), and — the differentiator — **designed to be
-fault-injected**: a harness modeled on the public AWS FIS concepts proves
-it holds latency SLOs and never corrupts the book under adversarial market
-conditions, on every commit.
+A limit order book matching engine in C++20. It takes limit, market, cancel and replace orders and matches them by price-time priority, single-threaded.
 
-Full story: [docs/WRITEUP.md](docs/WRITEUP.md) · design rationale:
-[docs/DESIGN.md](docs/DESIGN.md)
+| | |
+|---|---|
+| Latency | p99 83 ns per operation |
+| Throughput | 28M operations/s on one thread |
+| Hot-path heap allocations | 0, counted |
+| Real data | A full NASDAQ ITCH 5.0 session (268.7M messages) rebuilt with every execution reconciled |
 
-## Results
+Measured on Apple M-series, clang `-O3`, and confirmed on Linux/gcc. Raw runs are in `bench/results/`.
 
-Per-op latency across engine generations — same seeded workload (1M measured
-ops, 55/5/30/10 limit/market/cancel/replace, 100k-op warmup discarded), exact
-percentiles from raw samples. Median of 3 runs; raw output in
-`bench/results/`.
+## Build
 
-**Environment: macOS 26.5 / Apple M-series (arm64), Apple clang 21, `-O3`.**
-`steady_clock` ticks at ~41.7 ns, so sub-tick values print as 0 and are
-reported as "≤ 1 tick". The optimization story is verified three
-independent ways: wall-clock percentiles on two OS/compiler stacks
-(macOS/clang and Linux/gcc below), a measured zero-allocation invariant,
-and a deterministic cache/branch analysis that any reviewer can reproduce
-bit-for-bit — no special hardware required.
+Needs CMake 3.25+, Ninja and a C++20 compiler.
 
-| Version | Book | p50 | p99 | p99.9 | max | Throughput | Allocs in timed loop |
-|---|---|---|---|---|---|---|---|
-| v1 | `std::map` levels + `std::deque` FIFOs | 42 ns¹ | 792 ns | 1458 ns | 175 µs | 11.1 M ops/s | 983,689 |
-| v2 | array price-ladder + heap nodes + `unordered_map` | 42 ns¹ | 167 ns | 250 ns | 178 µs | 17.6 M ops/s | 716,073 |
-| v3 | ladder + object pool + open-addressing id-map | ≤ 1 tick¹ | 83 ns | 125 ns | 10 µs | 28.1 M ops/s | **0** |
+```sh
+cmake --preset debug && cmake --build --preset debug && ctest --preset debug   # tests, with ASan/UBSan
+cmake --preset release && cmake --build --preset release
+./build/release/bench/lob_bench --book pooled
+```
 
-¹ at or below the macOS timer tick (~41.7 ns) — treat as an upper bound.
-
-**Linux confirmation (Ubuntu 24.04 arm64 VM, gcc 13, `-O3`; raw runs in
-`bench/results/linux-arm64-vm-all-books.txt`):** same shape — map p99
-875–917 ns, ladder 125 ns, pooled **84 ns (84/84/125 across 3 runs — VM
-noise shown, not hidden)**, max 209 µs → 16–18 µs, allocations
-988,599 → 715,905 → **0**.
-
-**Why it got faster — deterministic cache/branch analysis** (valgrind
-cachegrind, identical seeded workload per version). Chosen deliberately:
-unlike a PMU run on shared hardware, it is noise-free and **exactly
-reproducible by anyone** — same command, same numbers, to the last count.
-Whole-process counts, 200k ops:
-
-| Version | Instructions | Data refs | D1 miss rate | Branches | Mispredict rate |
-|---|---|---|---|---|---|
-| v1 map | 351.3 M | 157.3 M | 3.0% | 50.1 M | 6.7% |
-| v2 ladder | 288.4 M | 130.1 M | 2.2% | 37.4 M | 6.6% |
-| v3 pooled | 253.4 M | 113.1 M | 2.0% | 30.2 M | 6.3% |
-
-v1→v3: **−28% instructions, −28% data references, D1 miss rate 3.0%→2.0%,
-−40% branches** — the ladder removes tree-walk pointer chasing and its
-compare-branch storm; the pool+id-map remove allocator work. Raw logs:
-`bench/results/cachegrind-*.txt`. Flame graph (cpu-clock sampling, Linux):
-`docs/flamegraphs/v3-pooled-linux-arm64-vm.svg` — notable: at v3 the
-engine is cheap enough that the benchmark's own op generator and clock
-calls dominate the profile.
-
-v1→v2: O(1) array-indexed level lookup + bitmap best-price scans replace tree
-walks (p99 −79%). v2→v3: object pool + open-addressing id-map remove every
-hot-path allocation (measured 0 `new` calls in 1M ops) — p99 −50% again and
-max latency drops ~17× because there are no allocator stalls left.
+The real-data and fault-injection runs are in [docs/WRITEUP.md](docs/WRITEUP.md).
 
 ## Architecture
 
-Three book generations behind one templated engine (`MatchingEngine<Book,
-Handler>` — compile-time event handler, no virtual dispatch):
-
-- **v1 `MapBook`** — `std::map<Price, std::deque<Order>>` per side. The
-  measured baseline; every level touch is a red-black-tree walk and every
-  resting order a potential allocation.
-- **v2 `LadderBookHeap`** — flat array of price levels indexed by
-  `price - base` (O(1) lookup), intrusive doubly-linked FIFO per level (O(1)
-  cancel from anywhere), per-side occupancy bitmaps + cached best indices so
-  "next best level" is a couple of `countl_zero`/`countr_zero` word scans.
-  Nodes still heap-allocated, ids in `std::unordered_map`.
-- **v3 `IntrusiveLadderBook`** — same ladder, plus a slab **object pool**
-  with intrusive free-list (nodes never move, never freed to the OS) and an
-  **open-addressing id-map** (linear probing, backward-shift deletion) for
-  `order_id → node`. Zero heap allocations on the hot path — measured, not
-  asserted: the benchmark counts global `operator new` calls in the timed
-  loop.
-
-## Correctness
-
-Four independent lines of defense, all seeded/deterministic:
-
-- **Unit tests** — every documented matching semantic (price-time priority,
-  FIFO, IOC markets, cancel, all three replace priority rules, edge cases).
-- **Differential testing** — an independently-written reference engine
-  (plain `std::map` + `std::deque`, no shared matching code) consumes the
-  same random op stream; event streams are compared op-by-op. Verified over
-  18M ops in release (3 books × 3 seeds × 2M) and under ASan/UBSan.
-- **Property tests** — invariants under randomized storms, checked against
-  an order-lifecycle model built from the engine's own event stream: book
-  never crossed, quantity conserved, price-time priority preserved, no order
-  lost or duplicated, fills respect the taker's limit and execute at maker
-  price. Verified over 3M ops (release) with periodic full-book audits.
-- **Deterministic replay** — the same serialized op stream replayed on a
-  fresh engine produces byte-identical event and book-state hashes (FNV-1a
-  over the canonical snapshot); all three book implementations converge to
-  the same state hash.
-
-## Real market data
-
-A NASDAQ TotalView-ITCH 5.0 parser (`itch/parser.hpp`) and L3 book builder
-(`itch/book_builder.hpp`) rebuild the order-by-order book from a **real full
-session**: 2019-12-30, **268,744,780 messages** (8.25 GB raw), parsed and
-applied in 35.5 s (~7.6M msg/s, single thread, macOS/arm64).
-
-What was validated (precisely):
-
-- **Execution reconciliation — exact match.** The volume and count of
-  displayable executions derived by applying every message to our
-  reconstructed book equals the feed's own E/C execution messages:
-  5,822,741 executions / 711,223,674 shares, both sides identical.
-- **L3 consistency — zero errors.** Every execute/cancel/delete/replace
-  referenced an order our book knew, with sufficient shares: 0 unknown refs,
-  0 over-executions, 0 over-cancels, 0 duplicate refs across 268.7M messages.
-- **Book shape.** On an AAPL/MSFT/SPY/TSLA/AMD watchlist, 3,503,177
-  in-session top-of-book checks with **zero crossed-book sightings**.
-- Not validated: hidden (non-displayed) order flow and crosses are counted
-  (149.4M / 114.2M shares) but have no order-level book state by design.
-
-Data source and reproduction steps: `data/README.md`.
-
-## Resilience (FIS-modeled fault injection)
-
-The headline: this engine is **designed to be fault-injected**, using a
-harness that rebuilds the publicly documented AWS Fault Injection Service
-model — declarative experiments of **actions × targets** with
-**stop-conditions** — at microsecond scale. (I work on fault injection at
-AWS; this applies that discipline to a trading system. The harness uses
-only public FIS concepts.)
-
-- **Actions:** `inject-latency`, `drop-message`, `reorder-messages`,
-  `duplicate-message`, `feed-gap`, `sequence-reset`, `clock-skew`,
-  `cancel-storm`, `malformed-message`.
-- **Targets:** `order-gateway`, `matching-core`, `market-data-feed`,
-  `order-pool`.
-- **Stop-conditions:** rolling-p99 latency SLO, invariant violation
-  (crossed book / lost order / quantity mismatch, audited against a
-  lifecycle model), crash/abort. When one trips, the fault halts — like a
-  FIS experiment stopped by a CloudWatch alarm — and the report documents
-  the failure mode and recovery.
-
-Measured results (macOS/arm64, release; full report in
-`fault/results/`): **all 9 experiments pass against a replay of 500,000
-real AAPL ops** from the 2019-12-30 ITCH session — zero invariant
-violations, zero crashes; the SLO held through every gateway/feed fault,
-and where the stop-condition fired by design (latency injection, clock
-skew), the fault was halted and the rolling p99 recovered within ~8k ops.
-Identical experiments produce identical final state hashes.
-
-CI runs the sanitizer test suite, a **latency-regression gate** (fails the
-build if p99 exceeds `bench/baseline.json` × (1+ε), or if the hot path
-allocates), and a fault smoke experiment on every push.
-
-## Write-up
-
-[docs/WRITEUP.md](docs/WRITEUP.md) — the design, the v1→v3 optimization
-story, the real-data validation, and the FIS-modeled resilience results in
-narrative form. Design decisions and their rationale:
-[docs/DESIGN.md](docs/DESIGN.md).
-
-## Build & reproduce
-
-```sh
-cmake --preset debug         # Debug + ASan/UBSan
-cmake --build --preset debug
-ctest --preset debug         # 41 tests: unit, differential, property, replay, fault
-
-cmake --preset release       # -O3 benchmark build
-cmake --build --preset release
-
-# Reproduce the optimization table (bench/results/ holds committed runs):
-./build/release/bench/lob_bench --book map
-./build/release/bench/lob_bench --book ladder
-./build/release/bench/lob_bench --book pooled
-
-# Rebuild the L3 book from the real session (download: data/README.md):
-./build/release/itch/itch_rebuild data/12302019.NASDAQ_ITCH50.gz
-
-# Run the resilience suite against real AAPL flow:
-./build/release/fault/fault_runner --itch data/12302019.NASDAQ_ITCH50.gz \
-    --symbol AAPL --ops 500000 --slo 50000
-
-# CI latency gate, exactly as CI runs it:
-python3 bench/latency_gate.py build/release/bench/lob_bench
+```
+orders ──► MatchingEngine<Book, Handler> ──► events (Accept, Fill, Cancel, Reject) ──► Handler
+                    │
+                    ▼
+                  Book     stores resting orders only; the engine does the matching
 ```
 
-Layout: `include/` engine + books · `itch/` feed parser + L3 builder ·
-`fault/` FIS-modeled harness · `bench/` harness, methodology, committed
-results · `tests/` unit / differential / property / replay / fault ·
-`docs/` design + write-up · `data/` sources (large files gitignored).
+| Path | What it is |
+|---|---|
+| `include/engine.hpp` | Matching: price-time priority, FIFO per level, fills at the maker's price, IOC market orders. |
+| `include/book.hpp`, `ladder.hpp` | Three book implementations, v1 to v3 (below). |
+| `include/pool.hpp`, `idmap.hpp` | The object pool and order-id map behind v3. |
+| `itch/` | NASDAQ ITCH 5.0 parser and order-by-order book rebuild. |
+| `fault/` | Fault-injection harness: actions, targets and stop conditions. |
+| `tests/` | Unit, differential, property, replay and fault tests. |
+| `bench/` | Benchmark, methodology and the CI latency gate. |
 
-Measurement rules, environments, and caveats: [bench/METHODOLOGY.md](bench/METHODOLOGY.md).
-Every number in this README traces to a committed raw run under
-`bench/results/` or `fault/results/`.
+The three books are kept on purpose: the same engine and tests run on each, so every speed-up is measured against a version known to behave identically.
+
+| Book | Structure | p99 | Allocations per 1M ops |
+|---|---|---|---|
+| v1 `MapBook` | `std::map` of price levels, `std::deque` per level | 792 ns | 983,689 |
+| v2 `LadderBookHeap` | Array of price levels, linked list per level, bitmap to find the next best price | 167 ns | 716,073 |
+| v3 `IntrusiveLadderBook` | v2 plus an object pool and an open-addressing id map | 83 ns | 0 |
+
+## Design decisions
+
+- **The book stores orders; the engine matches.** Books expose only add, cancel, best price and front of queue. One engine then drives all three books, and the tests can compare them event for event.
+- **Events go to a compile-time handler** (`MatchingEngine<Book, Handler>`, a C++20 concept), not a virtual interface: no indirect call per event. The same engine plugs into the benchmark, the tests and the fault harness.
+- **Prices are integer ticks.** No floating point near matching.
+- **Price levels in an array, not a tree.** A liquid instrument's prices sit close together, so indexing by `price - base` is O(1) with no pointer chasing. Tradeoff: memory for every tick in the window, and a slow path to regrow it when a price falls outside.
+- **Pooled nodes that never move.** Slabs are never freed or relocated, so pointers to resting orders stay valid and cancel is O(1). Tradeoff: memory is never returned to the OS.
+- **Id map with backward-shift deletion**, not tombstones, so heavy cancelling does not slow later lookups.
+- **Replace follows exchange rules.** A price change loses time priority; a smaller quantity keeps it; a larger quantity goes to the back of the level.
+- **Single-threaded, no networking or persistence.** A small core that is proven correct and measured, rather than a larger one that is neither.
+
+## How it is tested
+
+- **Differential:** a separately written reference engine, sharing no matching code, processes the same random orders; the events must match exactly. 18M operations across the three books.
+- **Properties:** under random order storms, the book is never crossed, quantity is conserved, priority holds and no order is lost or duplicated.
+- **Replay:** the same input gives byte-identical event and book hashes, run to run and across all three books.
+- **Real data:** the ITCH rebuild's executions match the feed's own, 5,822,741 executions and 711,223,674 shares, with zero unknown or over-filled orders.
+- **Fault injection:** latency, dropped, reordered and duplicated messages, feed gaps, clock skew and malformed input, replayed against 500,000 real AAPL orders. All 9 experiments keep the book correct; latency faults trip the p99 stop condition and recover.
+- **CI** runs the tests under sanitizers, fails if p99 regresses past `bench/baseline.json` or the hot path allocates, and runs a fault experiment on every push.
+
+More: [design notes](docs/DESIGN.md), [write-up](docs/WRITEUP.md), [benchmark methodology](bench/METHODOLOGY.md).
+
+## License
+
+MIT
